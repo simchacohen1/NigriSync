@@ -32,11 +32,11 @@ app = Flask(__name__)
 from nigri_login_routes import bp as nigri_login_bp
 app.register_blueprint(nigri_login_bp)   # answers 404 unless NIGRI_LOGIN_ENABLED=1
 CORS(app, resources={
-    r"/nigri-login": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://fun-torah-tools-staging.web.app"],
+    r"/nigri-login": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools", "https://fun-torah-tools-staging.web.app"],
                       "methods": ["GET", "PUT", "DELETE", "OPTIONS"], "allow_headers": ["Authorization", "Content-Type"]},
-    r"/nigri-courses": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://fun-torah-tools-staging.web.app"],
+    r"/nigri-courses": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools", "https://fun-torah-tools-staging.web.app"],
                       "methods": ["GET", "PUT", "DELETE", "OPTIONS"], "allow_headers": ["Authorization", "Content-Type"]},
-    r"/classtime/.*": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org"]},
+    r"/classtime/.*": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools"]},
     r"/(?!classtime/).*": {"origins": "*"},  # Preserve existing Attendance/Weekly Quiz behavior.
 })
 
