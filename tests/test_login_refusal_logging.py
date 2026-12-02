@@ -56,3 +56,36 @@ class RefusalLogTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RefusalReasonInAnswerTests(unittest.TestCase):
+    def setUp(self):
+        self._old = (R._verify_token, R.enabled, R._teacher_check, R._school_check)
+        R.enabled = lambda: True
+        R._school_check = lambda uid, claims: {'allowed': True, 'reason': 'ok'}
+        self.client = app_module.app.test_client()
+
+    def tearDown(self):
+        R._verify_token, R.enabled, R._teacher_check, R._school_check = self._old
+
+    def test_401_carries_a_plain_reason_and_no_secret(self):
+        R._verify_token = lambda token: CLAIMS
+        R._teacher_check = lambda uid: False
+        with self.assertLogs('nigri.auth', level='WARNING'):
+            res = self.client.get('/nigri-login', headers={'Authorization': 'Bearer tokenSecret999'})
+        body = res.get_json()
+        self.assertEqual(res.status_code, 401)
+        self.assertEqual(body['error'], 'unauthorized')
+        self.assertIn('not an active teacher', body['reason'])
+        self.assertNotIn('tokenSecret999', res.get_data(as_text=True))
+        self.assertNotIn(UID, res.get_data(as_text=True))
+
+    def test_401_without_token_says_so(self):
+        with self.assertLogs('nigri.auth', level='WARNING'):
+            body = self.client.get('/nigri-login').get_json()
+        self.assertEqual(body['reason'], 'no sign-in token was sent')
+
+    def test_logger_has_its_own_handler(self):
+        import logging
+        self.assertTrue(any(getattr(h, '_nigri', False) for h in logging.getLogger('nigri.auth').handlers))
+

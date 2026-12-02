@@ -10,6 +10,7 @@ the owner (NIGRI_OWNER_EMAIL, default the production owner; staging sets its own
 import hmac
 import logging
 import os
+import sys
 import threading
 import time
 
@@ -20,6 +21,15 @@ import nigri_school_access as A
 
 bp = Blueprint('nigri_login', __name__)
 log = logging.getLogger('nigri.auth')
+# Under gunicorn the app's own loggers can end up with no handler, so the reason lines never reach Render's Logs.
+# Give this logger its own stderr handler (flushes every line) and stop it from printing twice.
+if not any(getattr(h, '_nigri', False) for h in log.handlers):
+    _handler = logging.StreamHandler(sys.stderr)
+    _handler._nigri = True
+    _handler.setFormatter(logging.Formatter('%(levelname)s %(name)s: %(message)s'))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
 _lock = threading.Lock()
 _hits = {}
 LIMIT, WINDOW = 12, 60   # at most 12 requests per teacher per minute
@@ -39,7 +49,9 @@ def project_id():
 
 def _verify_token(token):
     import firebase_token
-    claims, _reason = firebase_token.verify(token, project_id())
+    claims, reason = firebase_token.verify(token, project_id())
+    if reason:
+        request.environ['nigri_refusal'] = 'sign-in token refused: ' + reason
     return claims
 
 
@@ -54,7 +66,13 @@ def _is_teacher(uid):
 
 def _refused(reason):
     """Log WHY a request was refused. Reason text only: never the token, the email, the uid or any password."""
+    request.environ['nigri_refusal'] = reason
     log.warning('Nigri request refused (%s %s): %s', request.method, request.path, reason)
+
+
+def _unauthorized():
+    """The 401 answer. 'reason' is a plain label (never a token, email, id or password) so the page can show it."""
+    return _reply({'error': 'unauthorized', 'reason': request.environ.get('nigri_refusal', '')}, 401)
 
 
 def _who_allowed(uid, claims):
@@ -183,7 +201,7 @@ def _gate():
     uid, claims = _caller()
     allowed_person = bool(uid) and _who_allowed(uid, claims)
     if not allowed_person:
-        return _reply({'error': 'unauthorized'}, 401)
+        return _unauthorized()
     if _limited(uid):
         return _reply({'error': 'Too many tries. Wait a minute.'}, 429)
     try:
@@ -196,7 +214,7 @@ def _gate():
     if not access.get('allowed') and not removing:
         _refused('school rule: %s' % access.get('reason', 'school_off'))
         if access.get('reason') == 'not_teacher':
-            return _reply({'error': 'unauthorized'}, 401)
+            return _unauthorized()
         reason = access.get('reason', 'school_off')
         return _reply({'error': A.MESSAGES.get(reason, A.MESSAGES['school_off']), 'code': reason}, 403)
     # Moved to another school by the owner: a login saved before the move is deleted, never used.
