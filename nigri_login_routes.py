@@ -87,7 +87,10 @@ def _who_allowed(uid, claims):
         if _is_teacher(uid):
             return True
     except Exception as exc:
-        _refused('could not read the teacher list (%s)' % type(exc).__name__)
+        # LoginStoreError messages are fixed phrases (e.g. 'FIREBASE_DATABASE_URL is not set up correctly',
+        # 'Could not reach the login storage (status 401)'): safe to show. Any other error: its type only.
+        detail = ': %s' % exc if type(exc).__name__ == 'LoginStoreError' else ''
+        _refused('could not read the teacher list (%s%s)' % (type(exc).__name__, detail))
         return False
     _refused('signed in, but not the owner and not an active teacher in the teacher list')
     return False
