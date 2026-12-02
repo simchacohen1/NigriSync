@@ -8,6 +8,7 @@ Schools (B3-games#631): every request also needs the caller's school to have "Sy
 the owner (NIGRI_OWNER_EMAIL, default the production owner; staging sets its own). See nigri_school_access.py.
 """
 import hmac
+import logging
 import os
 import threading
 import time
@@ -18,6 +19,7 @@ from nigri_login_store import LoginStoreError, store_from_environment
 import nigri_school_access as A
 
 bp = Blueprint('nigri_login', __name__)
+log = logging.getLogger('nigri.auth')
 _lock = threading.Lock()
 _hits = {}
 LIMIT, WINDOW = 12, 60   # at most 12 requests per teacher per minute
@@ -50,6 +52,29 @@ def _is_teacher(uid):
     return FirebaseRestBackend().read_path('b3Games/workspaces/%s/teachers/%s/active' % (ws, uid)) is True
 
 
+def _refused(reason):
+    """Log WHY a request was refused. Reason text only: never the token, the email, the uid or any password."""
+    log.warning('Nigri request refused (%s %s): %s', request.method, request.path, reason)
+
+
+def _who_allowed(uid, claims):
+    """True if the verified person is the owner or an active teacher; logs the reason when not."""
+    try:
+        if A.is_owner(claims, owner_email()):
+            return True
+    except Exception as exc:
+        _refused('owner check failed (%s)' % type(exc).__name__)
+        return False
+    try:
+        if _is_teacher(uid):
+            return True
+    except Exception as exc:
+        _refused('could not read the teacher list (%s)' % type(exc).__name__)
+        return False
+    _refused('signed in, but not the owner and not an active teacher in the teacher list')
+    return False
+
+
 def _get_store():
     global _store
     if _store is None:
@@ -65,12 +90,14 @@ def _caller():
     """(uid, claims) of a verified Google sign-in, else (None, None). The old shared key never counts here."""
     header = request.headers.get('Authorization', '')
     if not header.startswith('Bearer '):
+        _refused('no sign-in token was sent')
         return None, None
     try:
         claims = _verify_token(header[7:])
         uid = claims and claims.get('sub')
         return (uid, claims) if uid else (None, None)
-    except Exception:
+    except Exception as exc:
+        _refused('sign-in check crashed (%s)' % type(exc).__name__)
         return None, None
 
 
@@ -154,21 +181,20 @@ def _gate():
     if not enabled():
         return _reply({'error': 'not found'}, 404)
     uid, claims = _caller()
-    try:
-        allowed_person = bool(uid) and (A.is_owner(claims, owner_email()) or _is_teacher(uid))
-    except Exception:
-        allowed_person = False
+    allowed_person = bool(uid) and _who_allowed(uid, claims)
     if not allowed_person:
         return _reply({'error': 'unauthorized'}, 401)
     if _limited(uid):
         return _reply({'error': 'Too many tries. Wait a minute.'}, 429)
     try:
         access = _school_access(uid, claims)
-    except Exception:
+    except Exception as exc:
+        _refused('school check failed (%s)' % type(exc).__name__)
         return _reply({'error': 'Could not check right now.'}, 500)
     # Removing his own saved login is always allowed; everything else needs a school that syncs to Nigri.
     removing = request.method == 'DELETE' and request.path == '/nigri-login'
     if not access.get('allowed') and not removing:
+        _refused('school rule: %s' % access.get('reason', 'school_off'))
         if access.get('reason') == 'not_teacher':
             return _reply({'error': 'unauthorized'}, 401)
         reason = access.get('reason', 'school_off')
