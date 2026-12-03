@@ -281,9 +281,17 @@ class SourceRulesTests(unittest.TestCase):
         self.assertIn("json.dumps(result", cli)
 
     def test_nothing_else_imports_the_reader(self):
-        users = [p.name for p in self.root.glob('*.py') if p.name not in ('nigri_course_reader.py', 'read_courses_cli.py')
+        # The two hand-run layout tools (read_directory_cli.py + nigri_directory_inspect.py) are run by the owner on his own
+        # computer, like read_courses_cli.py. The server never imports them (checked below).
+        hand_run = ('nigri_course_reader.py', 'read_courses_cli.py', 'nigri_directory_inspect.py', 'read_directory_cli.py')
+        users = [p.name for p in self.root.glob('*.py') if p.name not in hand_run
                  and 'nigri_course_reader' in p.read_text(encoding='utf-8')]
         self.assertEqual(sorted(users), ['nigri_courses.py'])   # only the off-by-default switch
+        for p in self.root.glob('*.py'):
+            if p.name not in hand_run:
+                text = p.read_text(encoding='utf-8')
+                self.assertNotIn('nigri_directory_inspect', text, p.name)
+                self.assertNotIn('read_directory_cli', text, p.name)
 
 
 class InspectFrame(Frame):
