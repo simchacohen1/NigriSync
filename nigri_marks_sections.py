@@ -20,9 +20,19 @@ def is_known_section(class_section):
     return class_section in NIGRI_CLASS_SECTIONS
 
 
-def student_ids_needed(students, builtin_ids):
-    """True if any boy is not one of the built-in (B3) boys, so the school's saved Nigri ids must be read."""
-    return any(str(s.get('name') or '') not in builtin_ids for s in students)
+B3_SECTIONS = ('B3 ET', 'B3 WT')   # keep their old behaviour exactly: built-in boys by name, nothing read from the database
+
+
+def builtin_child_ids():
+    """The built-in B3 name -> childID table (an empty one if the playwright module is a test stand-in)."""
+    import nigri_playwright
+    ids = getattr(nigri_playwright, 'REWARDS_CHILD_IDS', None)
+    return ids if isinstance(ids, dict) else {}
+
+
+def student_ids_needed(class_section, students, builtin_ids):
+    """True when the school's saved Nigri ids must be read: any class other than B3 ET/WT with a boy not built in."""
+    return class_section not in B3_SECTIONS and any(str(s.get('name') or '') not in builtin_ids for s in students)
 
 
 def resolve_child_ids(students, builtin_ids, saved_ids):

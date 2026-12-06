@@ -105,3 +105,10 @@ class MarksSections(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class B3Unchanged(unittest.TestCase):
+    def test_b3_with_an_unlisted_boy_is_not_stopped_by_the_new_check(self):
+        self.assertFalse(M.student_ids_needed('B3 ET', [{'name': 'Fake Boy'}], {}))
+        self.assertTrue(M.student_ids_needed('B5 ET', [{'name': 'Fake Boy'}], {}))
+        self.assertFalse(M.student_ids_needed('B5 ET', [{'name': 'Known'}], {'Known': '1'}))
