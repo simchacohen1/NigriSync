@@ -283,7 +283,7 @@ class SourceRulesTests(unittest.TestCase):
     def test_nothing_else_imports_the_reader(self):
         users = [p.name for p in self.root.glob('*.py') if p.name not in ('nigri_course_reader.py', 'read_courses_cli.py')
                  and 'nigri_course_reader' in p.read_text(encoding='utf-8')]
-        self.assertEqual(sorted(users), ['nigri_courses.py'])   # only the off-by-default switch
+        self.assertEqual(sorted(users), ['nigri_courses.py', 'nigri_directory.py'])   # the off-by-default switch and the read-only first sign-in directory (same guard)
 
 
 class InspectFrame(Frame):
