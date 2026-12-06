@@ -109,33 +109,6 @@ class GuardTests(unittest.TestCase):
                     'https://nigrisync.onrender.com/x', 'https://b3-games-default-rtdb.firebaseio.com/x.json'):
             self.assertFalse(R.allow_request('GET', url, {}), url)
 
-    def test_jquery_libraries_only_when_asked_and_only_plain_gets(self):
-        J = 'https://ajax.googleapis.com/ajax/libs/jquery/1.8.3/jquery.min.js'
-        UI = 'https://ajax.googleapis.com/ajax/libs/jqueryui/1.9.2/jquery-ui.min.js'
-        self.assertFalse(R.allow_request('GET', J, {}))                      # off by default (the website reader never loads them)
-        self.assertTrue(R.allow_request('GET', J, {}, libs=True))
-        self.assertTrue(R.allow_request('GET', UI, {}, libs=True))
-        for method, url in (('POST', J), ('PUT', J), ('GET', J + '?x=1'),
-                            ('GET', 'https://ajax.googleapis.com/ajax/libs/angularjs/1.8.3/angular.min.js'),
-                            ('GET', 'https://ajax.googleapis.com/ajax/services/x.js'),
-                            ('GET', 'https://ajax.googleapis.com.evil.test/ajax/libs/jquery/1.8.3/jquery.min.js'),
-                            ('GET', 'http://ajax.googleapis.com/ajax/libs/jquery/1.8.3/jquery.min.js'),
-                            ('GET', 'https://fonts.googleapis.com/css?family=Roboto'),
-                            ('GET', 'https://www.google-analytics.com/analytics.js')):
-            self.assertFalse(R.allow_request(method, url, {}, libs=True), (method, url))
-
-    def test_guard_with_libs_lets_scripts_through_but_still_blocks_fonts_and_writes(self):
-        page = FakePage(RAW)
-        state = R.install_read_only_guard(page, libs=True)
-        J = 'https://ajax.googleapis.com/ajax/libs/jquery/1.8.3/jquery.min.js'
-        for req, want in ((Req('GET', J, 'script'), 'continue'), (Req('POST', J, 'xhr'), 'abort'),
-                          (Req('GET', 'https://fonts.googleapis.com/css?family=A', 'stylesheet'), 'abort'),
-                          (Req('GET', 'https://fonts.gstatic.com/s/a.woff2', 'font'), 'abort'),
-                          (Req('POST', GOOD + '/main/save.asp'), 'abort')):
-            r = Route(req); page.handler(r)
-            self.assertEqual(r.result, want, (req.method, req.url))
-        self.assertEqual(len(R.blocked_writes(state)), 2)
-
     def test_guard_aborts_writes_and_images(self):
         page = FakePage(RAW)
         state = R.install_read_only_guard(page)

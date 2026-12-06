@@ -52,7 +52,6 @@ def main(argv):
             for f in d['frames']:
                 print('    frame name=%r %s' % (f.get('name'), f.get('frame')))
                 print('      rows=%s inputs=%s attend_ inputs=%s iframes=%s' % (f.get('rows'), f.get('inputs'), f.get('attendInputs'), f.get('iframes')))
-                print('      text length=%s jquery loaded=%s date controls=%s script hosts=%s' % (f.get('textLength'), f.get('jquery'), f.get('dateControls'), f.get('scriptHosts')))
                 if f.get('prefixes'): print('      input names: %s' % ', '.join('%s x%d' % kv for kv in f['prefixes'].items()))
                 if f.get('note'): print('      %s' % f['note'])
             if d['blocked']: print('    blocked requests: %s' % '; '.join(d['blocked']))

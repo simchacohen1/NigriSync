@@ -62,20 +62,8 @@ def is_risky_get(url):
     return bool(keys & RISKY_KEYS)
 
 
-# Nigri's own pages build their student list with jQuery / jQuery UI loaded from Google's library host. Only the directory
-# reader turns this on (libs=True). Plain GETs of those two library files only: never any other host, never a POST.
-LIBRARY_GET = re.compile(r'https://ajax\.googleapis\.com/ajax/libs/(?:jquery|jqueryui)/\d[\d.]*/[A-Za-z0-9._/-]{1,80}\.(?:js|css)')
-
-
-def is_library_get(method, url):
-    return method == 'GET' and bool(LIBRARY_GET.fullmatch(str(url or '').split('?', 1)[0])) and '?' not in str(url or '')
-
-
-def allow_request(method, url, state, libs=False):
-    """True if this request may go out. `state` is a dict used to allow exactly one sign-in POST.
-    libs=True also lets the page fetch the jQuery / jQuery UI files (plain GET, exact Google library address only)."""
-    if libs and is_library_get(method, url):
-        return True
+def allow_request(method, url, state):
+    """True if this request may go out. `state` is a dict used to allow exactly one sign-in POST."""
     parts = urlsplit(url)
     if parts.scheme != 'https' or parts.hostname not in NIGRI_HOSTS:
         return False
@@ -89,8 +77,8 @@ def allow_request(method, url, state, libs=False):
     return False
 
 
-def install_read_only_guard(page, libs=False):
-    state ={'posted': False, 'blocked': [], 'blocked_detail': [], 'tracking_blocked': 0}
+def install_read_only_guard(page):
+    state = {'posted': False, 'blocked': [], 'blocked_detail': [], 'tracking_blocked': 0}
 
     def handler(route):
         req = route.request
@@ -99,7 +87,7 @@ def install_read_only_guard(page, libs=False):
         if is_tracking(req.url):   # analytics/ads scripts: dropped quietly, never a failure
             state['tracking_blocked'] += 1
             return route.abort()
-        if allow_request(req.method, req.url, state, libs):
+        if allow_request(req.method, req.url, state):
             return route.continue_()
         state['blocked'].append(req.method)
         risky = req.method == 'GET' and urlsplit(req.url).hostname in NIGRI_HOSTS   # a Nigri GET refused for its action-style key
