@@ -61,7 +61,7 @@ def parse_attend_rows(rows):
     returned with an empty name, so the teacher can see and fix it, never dropped silently."""
     boys, seen = [], set()
     for row in rows or []:
-        m = re.fullmatch(r'attend_(\d{1,9})', str((row or {}).get('name') or ''))
+        m = re.fullmatch(r'attend_(\d{1,12})', str((row or {}).get('name') or ''))
         if not m or m.group(1) in seen:
             continue
         seen.add(m.group(1))
@@ -112,17 +112,60 @@ def _select_course(page, value):
     return False
 
 
+# Shape of what is on the page, for the "0 boys" case. Counts, frame names and masked input-name prefixes only: never any text.
+SHAPE_JS = r"""() => {
+  const mask = s => String(s || '').replace(/\d{3,}/g, '#').slice(0, 40);
+  const prefixes = {};
+  for (const e of document.querySelectorAll('input[name],select[name],textarea[name]')) {
+    const k = mask(e.name); prefixes[k] = (prefixes[k] || 0) + 1;
+  }
+  return {rows: document.querySelectorAll('tr').length, inputs: document.querySelectorAll('input').length,
+          attendInputs: document.querySelectorAll('input[name^="attend_"]').length,
+          iframes: [...document.querySelectorAll('iframe,frame')].length, prefixes: Object.fromEntries(Object.entries(prefixes).slice(0, 25))};
+}"""
+
+
 def _read_attend(page):
+    """Boys from whichever frame holds the attendance rows (not only one named 'attend')."""
     for frame in page.frames:
-        if getattr(frame, 'name', '') == 'attend':
-            try:
-                return parse_attend_rows(frame.evaluate(ATTEND_JS))
-            except Exception:
-                return []
+        try:
+            rows = frame.evaluate(ATTEND_JS)
+        except Exception:
+            continue
+        boys = parse_attend_rows(rows)
+        if boys:
+            return boys
     return []
 
 
-def read_directory(username, password, launch):
+def _wait_for_boys(page, tries=12, ms=1000):
+    """The class page loads its student list a moment after the picker changes: look again for up to ~12 seconds."""
+    for _ in range(tries):
+        boys = _read_attend(page)
+        if boys:
+            return boys
+        try:
+            page.wait_for_timeout(ms)
+        except Exception:
+            break
+    return []
+
+
+def page_shape(page):
+    """Where the page keeps things, with no text from any row: frames (masked address) and counts of rows/inputs."""
+    out = []
+    for frame in page.frames:
+        try:
+            info = frame.evaluate(SHAPE_JS)
+        except Exception as exc:
+            info = {'note': 'could not look (%s)' % type(exc).__name__}
+        info['frame'] = R.safe_address(getattr(frame, 'url', ''))
+        info['name'] = str(getattr(frame, 'name', '') or '')[:30]
+        out.append(info)
+    return out
+
+
+def read_directory(username, password, launch, diagnostics=None):
     """Sign in once with his own login and read his classes. `launch()` returns (page, close) like nigri_course_reader.
 
     The password is only passed to the sign-in form. It is never stored, logged or returned."""
@@ -153,8 +196,9 @@ def read_directory(username, password, launch):
         for grade, c in list(first_course.items())[:MAX_GRADES]:
             if _select_course(page, c['id']):
                 page.wait_for_load_state('networkidle')
-                page.wait_for_timeout(800)
-                boys_by_grade[grade] = _read_attend(page)
+                boys_by_grade[grade] = _wait_for_boys(page)
+                if diagnostics is not None and not boys_by_grade[grade]:
+                    diagnostics.append({'class': grade, 'openedCourse': str(c['name'])[:60], 'frames': page_shape(page), 'blocked': list(state['blocked_detail'])[:10]})
         if R.blocked_writes(state):
             raise DirectoryError('Stopped: Nigri asked for a change, which this read-only check never allows.')
         return build_directory(courses, boys_by_grade)

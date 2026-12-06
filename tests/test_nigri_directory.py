@@ -74,6 +74,8 @@ class FakeFrame:
         self.page.selected = str(value)
 
     def evaluate(self, js):
+        if 'prefixes' in js:
+            return {'rows': 0, 'inputs': 0, 'attendInputs': 0, 'iframes': 0, 'prefixes': {}}
         return self.page.rows.get(self.page.selected, [])
 
 
@@ -144,6 +146,51 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn('import nigri_login_store', code)
         self.assertNotIn('import nigri_ids_store', code)
         self.assertNotIn('open(', code)
+
+
+class LateFramePage(FakePage):
+    """The student list lives in a frame NOT named 'attend' and shows up a few moments after the class is picked (the real-Nigri 0-boys case)."""
+    def __init__(self, delay=3, empty=False):
+        super().__init__()
+        self.delay, self.empty, self.looks = delay, empty, 0
+        self.frames = [FakeFrame(self, '', False), LateFrame(self, 'studentlist')]
+        self.frames[0].has_picker = False
+
+    def click(self, sel):
+        super().click(sel)
+
+
+class LateFrame(FakeFrame):
+    def evaluate(self, js):
+        if 'SHAPE' in js or 'prefixes' in js:
+            return {'rows': 5, 'inputs': 9, 'attendInputs': 0, 'iframes': 0, 'prefixes': {'x_#': 3}}
+        self.page.looks += 1
+        if self.page.empty or self.page.looks <= self.page.delay or self.page.selected not in self.page.rows:
+            return []
+        return self.page.rows[self.page.selected]
+
+
+class LateStudentListTests(unittest.TestCase):
+    def test_boys_are_found_in_any_frame_and_after_a_short_wait(self):
+        out, _ = run_read(LateFramePage(delay=3))
+        self.assertEqual(out['boyCount'], 3)
+
+    def test_zero_boys_gives_a_masked_shape_report_without_any_student_text(self):
+        diag = []
+        closed = []
+        page = LateFramePage(empty=True)
+        state = {'posted': True, 'blocked': [], 'blocked_detail': [], 'tracking_blocked': 0}
+        with patch.object(CR, 'wait_for_picker', lambda p: page.picker if p.signed_in else None), patch.object(CR, 'install_read_only_guard', lambda p: state), patch.object(D, '_wait_for_boys', lambda p, **k: []):
+            out = D.read_directory('u', PW, lambda: (page, lambda: closed.append(1)), diag)
+        self.assertEqual(out['boyCount'], 0)
+        self.assertEqual({d['class'] for d in diag}, {'B3 ET', 'B3 WT'})
+        flat = json.dumps(diag)
+        for bad in ('Fakeman', PW, '@'):
+            self.assertNotIn(bad, flat)
+        self.assertIn('attendInputs', flat)
+
+    def test_long_child_ids_are_kept(self):
+        self.assertEqual(D.parse_attend_rows([{'name': 'attend_123456789012', 'link': 'Fakeman Dovid', 'cell': ''}]), [{'childID': '123456789012', 'name': 'Fakeman Dovid'}])
 
 
 KEY = 'k1:' + base64.b64encode(bytes(range(32))).decode()

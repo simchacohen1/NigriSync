@@ -13,7 +13,7 @@ from nigri_login_store import LoginStoreError
 
 IDS_PATH = 'b3Private/nigriIds'
 MAX_COURSES, MAX_BOYS = 200, 1500
-_ID = re.compile(r'\d{1,9}')
+_ID = re.compile(r'\d{1,12}')
 _SAFE = re.compile(r'[A-Za-z0-9_-]{1,100}')
 
 

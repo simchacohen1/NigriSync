@@ -23,7 +23,8 @@ def main(argv):
     username = input('Nigri username: ').strip()
     password = getpass.getpass('Nigri password (hidden): ')
     try:
-        out = D.read_directory(username, password, R.playwright_launcher('chrome'))
+        diagnostics = []
+        out = D.read_directory(username, password, R.playwright_launcher('chrome'), diagnostics)
     except D.DirectoryError as exc:
         print('\nStopped: %s' % exc)
         return 1
@@ -38,6 +39,20 @@ def main(argv):
         print('\n%s: %d courses (ids %s), %d boys' % (g['classGrade'], len(cs), ', '.join(c['coursID'] for c in cs), len(g['boys'])))
         for b in g['boys']:
             print('   %s  %s' % (b['childID'], b['name'] if full else initials(b['name'])))
+    if diagnostics:
+        print('
+No boys were found for %d class(es). Where the page keeps things (counts and names only, no student text):' % len(diagnostics))
+        for d in diagnostics:
+            print('
+  %s (opened: %s)' % (d['class'], d['openedCourse']))
+            for f in d['frames']:
+                print('    frame name=%r %s' % (f.get('name'), f.get('frame')))
+                print('      rows=%s inputs=%s attend_ inputs=%s iframes=%s' % (f.get('rows'), f.get('inputs'), f.get('attendInputs'), f.get('iframes')))
+                if f.get('prefixes'): print('      input names: %s' % ', '.join('%s x%d' % kv for kv in f['prefixes'].items()))
+                if f.get('note'): print('      %s' % f['note'])
+            if d['blocked']: print('    blocked requests: %s' % '; '.join(d['blocked']))
+        print('
+Paste this part back to Claude.')
     nameless = sum(1 for g in out['grades'] for b in g['boys'] if not b['name'])
     if nameless:
         print('\n%d boys had no readable name. Tell Claude so the name reading can be fixed.' % nameless)

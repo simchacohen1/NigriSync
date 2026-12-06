@@ -273,7 +273,7 @@ class SourceRulesTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'\.fill\(', code)), 4)   # username + password, once in each flow
 
     def test_password_is_never_printed_logged_or_written(self):
-        for name in ('nigri_course_reader.py', 'read_courses_cli.py'):
+        for name in ('nigri_course_reader.py', 'read_courses_cli.py', 'read_my_classes_cli.py'):
             code = (self.root / name).read_text(encoding='utf-8')
             self.assertNotRegex(code, r'print\([^)]*password|logging|logger|write_text\([^)]*password')
         cli = (self.root / 'read_courses_cli.py').read_text(encoding='utf-8')
@@ -281,7 +281,7 @@ class SourceRulesTests(unittest.TestCase):
         self.assertIn("json.dumps(result", cli)
 
     def test_nothing_else_imports_the_reader(self):
-        users = [p.name for p in self.root.glob('*.py') if p.name not in ('nigri_course_reader.py', 'read_courses_cli.py')
+        users = [p.name for p in self.root.glob('*.py') if p.name not in ('nigri_course_reader.py', 'read_courses_cli.py', 'read_my_classes_cli.py')
                  and 'nigri_course_reader' in p.read_text(encoding='utf-8')]
         self.assertEqual(sorted(users), ['nigri_courses.py', 'nigri_directory.py'])   # the off-by-default switch and the read-only first sign-in directory (same guard)
 
