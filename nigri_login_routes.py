@@ -359,8 +359,8 @@ def directory_read():
 def ids_status():
     try:
         return _reply(_get_ids_store().status(request.environ['nigri_login_uid']))
-    except LoginStoreError as exc:
-        return _reply({'error': str(exc)}, 500)
+    except (LoginStoreError, ValueError):
+        return _reply({'error': 'Could not use the saved classes right now.'}, 500)
 
 
 @bp.route('/nigri-ids', methods=['PUT'])
@@ -374,8 +374,8 @@ def ids_save():
         return _reply({'error': str(exc)}, 400)
     try:
         return _reply(_get_ids_store().save(request.environ['nigri_login_uid'], payload))
-    except LoginStoreError as exc:
-        return _reply({'error': str(exc)}, 500)
+    except (LoginStoreError, ValueError):
+        return _reply({'error': 'Could not use the saved classes right now.'}, 500)
 
 
 _student_ids_store = None

@@ -9,7 +9,6 @@ Only whitelisted fields are ever kept (anything else in a request is dropped bef
 import re
 import time
 
-from nigri_login_store import LoginStoreError
 
 IDS_PATH = 'b3Private/nigriIds'
 MAX_COURSES, MAX_STUDENTS = 200, 3000
@@ -71,7 +70,7 @@ class IdsStore:
     @staticmethod
     def _path(uid):
         if not _SAFE.fullmatch(str(uid or '')):
-            raise LoginStoreError('Invalid user')
+            raise ValueError('Invalid user')
         return '%s/%s' % (IDS_PATH, uid)
 
     def save(self, uid, payload, now=None):
