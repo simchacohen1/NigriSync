@@ -32,6 +32,7 @@ import re
 import base64
 import datetime
 from playwright.sync_api import sync_playwright
+from nigri_marks_sections import is_known_section
 
 NIGRI_BASE_URL = "https://www.nigrijewishonlineschool.com"
 NIGRI_LOGIN_URL = f"{NIGRI_BASE_URL}/main/default_os_prog.asp?section=teachers"
@@ -872,7 +873,7 @@ def select_topic_robust(page, class_section, topic_label, timeout_ms=15000, poll
     )
 
 
-def fill_student_mark(page, name, mark=None, attendance="present", comment=None, report_base64=None, report_filename=None, report_path=None):
+def fill_student_mark(page, name, mark=None, attendance="present", comment=None, report_base64=None, report_filename=None, report_path=None, child_id=None):
     """
     Fills in one student's row on the per-student marks screen (the
     screen that only exists after "Create Mark!" has been submitted --
@@ -903,9 +904,10 @@ def fill_student_mark(page, name, mark=None, attendance="present", comment=None,
     not keep all reports base64-encoded in memory. report_base64 remains
     supported for the existing Weekly Quiz path.
     """
-    if name not in REWARDS_CHILD_IDS:
+    # child_id: the Nigri id found for a boy outside the built-in B3 list (nigri_marks_sections.resolve_child_ids).
+    cid = REWARDS_CHILD_IDS.get(name) or child_id
+    if not cid:
         raise RuntimeError(f"No known childID for student: {name}")
-    cid = REWARDS_CHILD_IDS[name]
 
     if attendance not in ("present", "absent", "review"):
         raise ValueError(f"Unknown attendance value for {name}: {attendance!r}")
@@ -962,9 +964,11 @@ def run_marks_sync(
     credentials=None,
     *,
     classtime_memory_saver=False,
+    child_ids=None,
 ):
     """
     credentials: the signed-in teacher's own Nigri login; None (owner / old key) = the service's own account.
+    child_ids: {name: Nigri childID} for boys outside the built-in B3 list (see nigri_marks_sections).
 
     The real, production version of the School Marks push -- the quiz
     equivalent of run_sync() for attendance/points. One browser session:
@@ -990,7 +994,7 @@ def run_marks_sync(
     classtime_memory_saver: use the Classtime-only, lower-memory Chromium flags;
       the existing Attendance and Weekly Quiz callers are unaffected.
     """
-    if class_section not in MARKS_GRADE_IDS:
+    if class_section not in MARKS_GRADE_IDS and not is_known_section(class_section):
         raise ValueError(f"Unknown class_section: {class_section}")
     if mark_type not in ("homework", "test", "quiz", "classwork"):
         raise ValueError(f"Unknown mark_type: {mark_type}")
@@ -1082,6 +1086,7 @@ def run_marks_sync(
                     report_base64=student.get("report_base64"),
                     report_filename=student.get("report_filename"),
                     report_path=student.get("report_path"),
+                    child_id=(child_ids or {}).get(name),
                 )
                 results.append(f"{name}: filled (attendance={attendance})")
             except Exception as e:

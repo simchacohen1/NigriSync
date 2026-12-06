@@ -647,6 +647,23 @@ def sync_marks():
     if not class_section or not topic or not test_name or not students:
         return jsonify({"error": "missing class_section, topic, test_name, or students"}), 400
 
+    # Find every boy's Nigri id BEFORE anything is created in Nigri, so a missing id never leaves a half-filled mark.
+    from nigri_marks_sections import is_known_section, student_ids_needed, resolve_child_ids, builtin_child_ids
+    REWARDS_CHILD_IDS = builtin_child_ids()
+    if not is_known_section(class_section):
+        return jsonify({"status": "error", "detail": f"Unknown class_section: {class_section}. Nothing was marked as sent."}), 500
+    child_ids = {}
+    if student_ids_needed(class_section, students, REWARDS_CHILD_IDS):
+        try:
+            from nigri_login_routes import _get_student_ids_store
+            saved = _get_student_ids_store().read().get("ids") or {}
+        except Exception as e:
+            return jsonify({"status": "error", "detail": f"Could not read the saved Nigri student ids ({e}). Nothing was marked as sent."}), 500
+        child_ids, missing = resolve_child_ids(students, REWARDS_CHILD_IDS, saved)
+        if missing:
+            return jsonify({"status": "error", "detail": "Nigri student id missing for: " + ", ".join(missing)
+                            + ". Ask the owner to import the Nigri student ids. Nothing was marked as sent."}), 422
+
     try:
         result = run_marks_sync(
             class_section=class_section,
@@ -658,6 +675,7 @@ def sync_marks():
             description=description,
             mark_all_done=mark_all_done,
             credentials=credentials,
+            child_ids=child_ids,
         )
         return jsonify({"status": "success", **result})
     except SyncError as e:
