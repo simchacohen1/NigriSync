@@ -119,7 +119,12 @@ SHAPE_JS = r"""() => {
   for (const e of document.querySelectorAll('input[name],select[name],textarea[name]')) {
     const k = mask(e.name); prefixes[k] = (prefixes[k] || 0) + 1;
   }
-  return {rows: document.querySelectorAll('tr').length, inputs: document.querySelectorAll('input').length,
+  const hosts = {};
+  for (const s of document.querySelectorAll('script[src]')) { try { const h = new URL(s.src, location.href).hostname; hosts[h] = (hosts[h] || 0) + 1; } catch (e) {} }
+  return {textLength: ((document.body && document.body.innerText) || '').length, scriptHosts: hosts,
+          dateControls: document.querySelectorAll('input[type=date],input.hasDatepicker,[class*=datepicker]').length,
+          jquery: typeof window.jQuery === 'function',
+          rows: document.querySelectorAll('tr').length, inputs: document.querySelectorAll('input').length,
           attendInputs: document.querySelectorAll('input[name^="attend_"]').length,
           iframes: [...document.querySelectorAll('iframe,frame')].length, prefixes: Object.fromEntries(Object.entries(prefixes).slice(0, 25))};
 }"""
@@ -171,7 +176,7 @@ def read_directory(username, password, launch, diagnostics=None):
     The password is only passed to the sign-in form. It is never stored, logged or returned."""
     page, close = launch()
     try:
-        state = R.install_read_only_guard(page)
+        state = R.install_read_only_guard(page, libs=True)
         page.goto(R.LOGIN_URL)
         page.fill('input[name="login"]', username)
         page.fill('input[name="password"]', password)

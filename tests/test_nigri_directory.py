@@ -106,7 +106,7 @@ def run_read(page, blocked=None):
     launch = lambda: (page, lambda: closed.append(True))
     state = {'posted': True, 'blocked': [], 'blocked_detail': blocked or [], 'tracking_blocked': 0}
     patches = [patch.object(CR, 'wait_for_picker', lambda p: page.picker if p.signed_in else None),
-               patch.object(CR, 'install_read_only_guard', lambda p: state)]
+               patch.object(CR, 'install_read_only_guard', lambda p, **k: state)]
     for p in patches: p.start()
     try:
         return D.read_directory('fakeuser@example.test', PW, launch), closed
@@ -180,7 +180,7 @@ class LateStudentListTests(unittest.TestCase):
         closed = []
         page = LateFramePage(empty=True)
         state = {'posted': True, 'blocked': [], 'blocked_detail': [], 'tracking_blocked': 0}
-        with patch.object(CR, 'wait_for_picker', lambda p: page.picker if p.signed_in else None), patch.object(CR, 'install_read_only_guard', lambda p: state), patch.object(D, '_wait_for_boys', lambda p, **k: []):
+        with patch.object(CR, 'wait_for_picker', lambda p: page.picker if p.signed_in else None), patch.object(CR, 'install_read_only_guard', lambda p, **k: state), patch.object(D, '_wait_for_boys', lambda p, **k: []):
             out = D.read_directory('u', PW, lambda: (page, lambda: closed.append(1)), diag)
         self.assertEqual(out['boyCount'], 0)
         self.assertEqual({d['class'] for d in diag}, {'B3 ET', 'B3 WT'})
