@@ -40,6 +40,8 @@ CORS(app, resources={
                       "methods": ["POST", "OPTIONS"], "allow_headers": ["Authorization", "Content-Type"]},
     r"/nigri-ids": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools", "https://fun-torah-tools-staging.web.app"],
                       "methods": ["GET", "PUT", "DELETE", "OPTIONS"], "allow_headers": ["Authorization", "Content-Type"]},
+    r"/nigri-student-ids": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools", "https://fun-torah-tools-staging.web.app"],
+                      "methods": ["GET", "PUT", "OPTIONS"], "allow_headers": ["Authorization", "Content-Type"]},
     r"/classtime/.*": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools"]},
     r"/(?!classtime/).*": {"origins": "*"},  # Preserve existing Attendance/Weekly Quiz behavior.
 })
@@ -48,7 +50,7 @@ CORS(app, resources={
 # Their authentication and Nigri behavior are unchanged; a busy service returns 409.
 @app.before_request
 def serialize_existing_browser_routes():
-    if request.path in ('/health', '/nigri-login', '/nigri-courses', '/nigri-directory', '/nigri-ids') or request.path.startswith('/classtime/') or request.method == 'OPTIONS': return
+    if request.path in ('/health', '/nigri-login', '/nigri-courses', '/nigri-directory', '/nigri-ids', '/nigri-student-ids') or request.path.startswith('/classtime/') or request.method == 'OPTIONS': return
     from browser_runtime import browser_slot
     from flask import g
     slot = browser_slot()

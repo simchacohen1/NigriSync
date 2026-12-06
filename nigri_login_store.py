@@ -182,12 +182,12 @@ class FirebaseRestBackend:
         return self._check(self._http().get('%s/%s.json' % (self.base, path), timeout=15)).json()
 
     def write_path(self, path, value):
-        if not re.fullmatch(r'b3Private/nigriIds/[A-Za-z0-9_-]{1,100}', path):   # the only other place this server writes
+        if not re.fullmatch(r'b3Private/(?:nigriIds/[A-Za-z0-9_-]{1,100}|nigriStudentIds/main)', path):   # the only other place this server writes
             raise LoginStoreError('Invalid path')
         self._check(self._http().put('%s/%s.json' % (self.base, path), data=json.dumps(value), timeout=15))
 
     def delete_path(self, path):
-        if not re.fullmatch(r'b3Private/nigriIds/[A-Za-z0-9_-]{1,100}', path):
+        if not re.fullmatch(r'b3Private/(?:nigriIds/[A-Za-z0-9_-]{1,100}|nigriStudentIds/main)', path):
             raise LoginStoreError('Invalid path')
         self._check(self._http().delete('%s/%s.json' % (self.base, path), timeout=15))
 

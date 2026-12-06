@@ -227,6 +227,10 @@ def _gate():
         except LoginStoreError as exc:
             return _reply({'error': str(exc)}, 500)
     request.environ['nigri_login_uid'] = uid
+    try:
+        request.environ['nigri_is_owner'] = bool(A.is_owner(claims, owner_email()))
+    except Exception:
+        request.environ['nigri_is_owner'] = False
     return None
 
 
@@ -291,11 +295,13 @@ def course_matches():
 
 
 # ---------- first sign-in: read his own Nigri class IDs (read only) ----------
-# POST /nigri-directory  {username, password}  -> {courses, grades, classCount, boyCount}: Class_Name, Class_Grade, coursID,
-#   childID and student name only. His password is used for this one Nigri sign-in and then dropped: never stored, logged or
-#   returned, and every failure is a fixed sentence. The same gate as above applies (signed-in teacher, school syncs to Nigri).
-# PUT /nigri-ids  {courses, boys}  -> saves the IDs he confirmed (whitelisted fields only) at b3Private/nigriIds/<uid>.
+# POST /nigri-directory  {username, password}  -> {courses, grades, classCount}: Class_Name, Class_Grade, coursID only (no students).
+#   His password is used for this one Nigri sign-in and then dropped: never stored, logged or returned, and every failure is a
+#   fixed sentence. The same gate as above applies (signed-in teacher, school syncs to Nigri).
+# PUT /nigri-ids  {courses, siteClasses}  -> saves the classes he confirmed (whitelisted fields only) at b3Private/nigriIds/<uid>.
 # GET /nigri-ids -> counts only.   DELETE /nigri-ids -> forgets them.
+# GET/PUT /nigri-student-ids  -> OWNER ONLY. {ids:{ourStudentId: childID}}: the school's student ids from his own Nigri export,
+#   matched in his browser. Only childIDs are stored (b3Private/nigriStudentIds/main).
 _directory_reader = None   # tests replace this; production uses nigri_directory.server_reader
 _ids_store = None
 _dir_hits = {}
@@ -368,6 +374,54 @@ def ids_save():
         return _reply({'error': str(exc)}, 400)
     try:
         return _reply(_get_ids_store().save(request.environ['nigri_login_uid'], payload))
+    except LoginStoreError as exc:
+        return _reply({'error': str(exc)}, 500)
+
+
+_student_ids_store = None
+MAX_STUDENT_IDS_BODY = 200 * 1024
+
+
+def _get_student_ids_store():
+    global _student_ids_store
+    if _student_ids_store is None:
+        from nigri_ids_store import StudentIdsStore
+        from nigri_login_store import FirebaseRestBackend
+        _student_ids_store = StudentIdsStore(FirebaseRestBackend())
+    return _student_ids_store
+
+
+def _owner_only():
+    if request.environ.get('nigri_is_owner') is True:
+        return None
+    return _reply({'error': 'Only the owner can do this.'}, 403)
+
+
+@bp.route('/nigri-student-ids', methods=['GET'])
+def student_ids_read():
+    refused = _owner_only()
+    if refused:
+        return refused
+    try:
+        return _reply(_get_student_ids_store().read())
+    except LoginStoreError as exc:
+        return _reply({'error': str(exc)}, 500)
+
+
+@bp.route('/nigri-student-ids', methods=['PUT'])
+def student_ids_save():
+    refused = _owner_only()
+    if refused:
+        return refused
+    if (request.content_length or 0) > MAX_STUDENT_IDS_BODY:
+        return _reply({'error': 'Request too large'}, 413)
+    from nigri_ids_store import clean_student_ids
+    try:
+        payload = clean_student_ids(request.get_json(silent=True))
+    except ValueError as exc:
+        return _reply({'error': str(exc)}, 400)
+    try:
+        return _reply(_get_student_ids_store().save(payload))
     except LoginStoreError as exc:
         return _reply({'error': str(exc)}, 500)
 

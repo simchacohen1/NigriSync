@@ -1,10 +1,10 @@
-"""Where a teacher's confirmed Nigri class IDs are kept: b3Private/nigriIds/<uid> (server only, like nigriLogins).
+"""Nigri IDs kept by the service (server only, like nigriLogins; the database rules are untouched).
 
-Only these fields are ever kept (anything else in a request is dropped before saving):
-    courses: Class_Name, Class_Grade, coursID
-    boys:    childID, student name, Class_Grade, and our own match (site class + student id) when he confirmed one
-No passwords, addresses, phones or emails ever reach this file: the reader never returns them, and this module rejects any
-other field. The database rules are untouched: the server writes with its own service account, browsers cannot read the path.
+1. A teacher's confirmed classes: b3Private/nigriIds/<uid>   {courses:[{className, classGrade, coursID}], siteClasses:{classGrade: ourClassId}}
+2. The school's student ids, imported by the OWNER from his own Nigri export: b3Private/nigriStudentIds/main   {ids:{ourStudentId: childID}}
+   Only the childID is stored for a student (no names, grades, addresses, phones or emails). Names are used in the owner's browser
+   to match and are never sent here.
+Only whitelisted fields are ever kept (anything else in a request is dropped before saving).
 """
 import re
 import time
@@ -12,7 +12,7 @@ import time
 from nigri_login_store import LoginStoreError
 
 IDS_PATH = 'b3Private/nigriIds'
-MAX_COURSES, MAX_BOYS = 200, 1500
+MAX_COURSES, MAX_STUDENTS = 200, 3000
 _ID = re.compile(r'\d{1,12}')
 _SAFE = re.compile(r'[A-Za-z0-9_-]{1,100}')
 
@@ -22,33 +22,46 @@ def _text(value, limit):
 
 
 def clean_payload(body):
-    """Whitelist and validate a PUT body. Raises ValueError with a plain sentence when it is not usable."""
+    """Whitelist and validate a teacher's PUT body. Raises ValueError with a plain sentence when it is not usable."""
     if not isinstance(body, dict):
-        raise ValueError('Send the classes and boys to save.')
-    courses, boys = body.get('courses'), body.get('boys')
-    if not isinstance(courses, list) or not isinstance(boys, list):
-        raise ValueError('Send the classes and boys to save.')
-    if len(courses) > MAX_COURSES or len(boys) > MAX_BOYS:
-        raise ValueError('That is more classes or boys than expected.')
-    out_courses, out_boys, seen = [], [], set()
+        raise ValueError('Send the classes to save.')
+    courses = body.get('courses')
+    if not isinstance(courses, list):
+        raise ValueError('Send the classes to save.')
+    if len(courses) > MAX_COURSES:
+        raise ValueError('That is more classes than expected.')
+    out_courses = []
     for c in courses:
         if not isinstance(c, dict) or not _ID.fullmatch(str(c.get('coursID') or '')):
             raise ValueError('A class had no valid Nigri class id.')
         out_courses.append({'className': _text(c.get('className'), 120), 'classGrade': _text(c.get('classGrade'), 60), 'coursID': str(c['coursID'])})
-    for b in boys:
-        if not isinstance(b, dict) or not _ID.fullmatch(str(b.get('childID') or '')):
-            raise ValueError('A boy had no valid Nigri id.')
-        if str(b['childID']) in seen:
-            continue
-        seen.add(str(b['childID']))
-        row = {'childID': str(b['childID']), 'name': _text(b.get('name'), 80), 'classGrade': _text(b.get('classGrade'), 60)}
-        for key in ('siteClass', 'siteStudentId'):
-            if b.get(key):
-                if not _SAFE.fullmatch(str(b[key])):
-                    raise ValueError('A matched class or student id was not valid.')
-                row[key] = str(b[key])
-        out_boys.append(row)
-    return {'courses': out_courses, 'boys': out_boys}
+    site_classes = {}
+    raw = body.get('siteClasses')
+    if raw is not None:
+        if not isinstance(raw, dict) or len(raw) > MAX_COURSES:
+            raise ValueError('The matched classes were not valid.')
+        for grade, cid in raw.items():
+            if not _SAFE.fullmatch(str(cid or '')):
+                raise ValueError('A matched class id was not valid.')
+            site_classes[_text(grade, 60)] = str(cid)
+    return {'courses': out_courses, 'siteClasses': site_classes}
+
+
+def clean_student_ids(body):
+    """The owner's import: {ids:{ourStudentId: childID}} -> the same, validated. Nothing but ids is kept."""
+    ids = body.get('ids') if isinstance(body, dict) else None
+    if not isinstance(ids, dict):
+        raise ValueError('Send the student ids to save.')
+    if len(ids) > MAX_STUDENTS:
+        raise ValueError('That is more students than expected.')
+    out = {}
+    for sid, child in ids.items():
+        if not _SAFE.fullmatch(str(sid or '')) or not _ID.fullmatch(str(child or '')):
+            raise ValueError('A student id or Nigri id was not valid.')
+        out[str(sid)] = str(child)
+    if len(set(out.values())) != len(out):
+        raise ValueError('Two students had the same Nigri id.')
+    return {'ids': out}
 
 
 class IdsStore:
@@ -70,10 +83,9 @@ class IdsStore:
     def summary(record):
         if not record:
             return {'saved': False}
-        boys = record.get('boys') or []
-        return {'saved': True, 'savedAt': record.get('savedAt'), 'classCount': len({c.get('classGrade') for c in record.get('courses') or []}),
-                'courseCount': len(record.get('courses') or []), 'boyCount': len(boys),
-                'matchedCount': len([b for b in boys if b.get('siteStudentId')])}
+        courses = record.get('courses') or []
+        return {'saved': True, 'savedAt': record.get('savedAt'), 'classCount': len({c.get('classGrade') for c in courses}),
+                'courseCount': len(courses), 'matchedClassCount': len(record.get('siteClasses') or {})}
 
     def status(self, uid):
         return self.summary(self.backend.read_path(self._path(uid)))
@@ -83,3 +95,24 @@ class IdsStore:
 
     def remove(self, uid):
         self.backend.delete_path(self._path(uid))
+
+
+STUDENT_IDS_PATH = 'b3Private/nigriStudentIds/main'
+
+
+class StudentIdsStore:
+    """The one school-wide record of ourStudentId -> Nigri childID. Written only by the owner's route."""
+
+    def __init__(self, backend):
+        self.backend = backend
+
+    def save(self, payload, now=None):
+        record = dict(payload, savedAt=int((now if now is not None else time.time()) * 1000))
+        self.backend.write_path(STUDENT_IDS_PATH, record)
+        return {'saved': True, 'savedAt': record['savedAt'], 'count': len(record['ids'])}
+
+    def read(self):
+        record = self.backend.read_path(STUDENT_IDS_PATH)
+        if not record:
+            return {'saved': False, 'ids': {}}
+        return {'saved': True, 'savedAt': record.get('savedAt'), 'ids': record.get('ids') or {}, 'count': len(record.get('ids') or {})}
