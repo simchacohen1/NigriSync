@@ -307,3 +307,14 @@ class SafetyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CliStartsTests(unittest.TestCase):
+    def test_every_python_file_compiles_and_the_hand_run_tool_imports_and_shows_help(self):
+        import py_compile, subprocess
+        for f in ROOT.glob('*.py'):
+            py_compile.compile(str(f), doraise=True)
+        import read_my_classes_cli as cli
+        self.assertEqual(cli.initials('Fakeman Dovid'), 'F. D.')
+        out = subprocess.run([sys.executable, str(ROOT / 'read_my_classes_cli.py'), '--help'], input='', capture_output=True, text=True, timeout=60)
+        self.assertIn('Read-only check', out.stdout)
