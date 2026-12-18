@@ -684,6 +684,48 @@ def sync_marks():
         return jsonify({"status": "error", "detail": str(e)}), 500
 
 
+@app.route("/attach-reports", methods=["POST"])
+def attach_reports():
+    """Adds each boy's PDF report to a mark that ALREADY EXISTS in Nigri (never creates a mark).
+    Same sign-in as /sync-marks. Send "dry_run": true first: it checks everything and saves nothing.
+    Body: {"test_id": "13717", "class_section": "B3 ET", "test_name": "...", "dry_run": true,
+           "students": [{"name": "Gourarie Yossi", "student_id": "...", "report_base64": "...", "report_filename": "..."}]}
+    See nigri_attach_reports.py for the safety rules."""
+    credentials = None
+    if not nigri_authorized():
+        from nigri_login_routes import teacher_sync_credentials
+        credentials, refusal = teacher_sync_credentials()
+        if refusal: return refusal
+    from nigri_attach_reports import validate_request, attach_reports_to_mark, AttachError
+    from nigri_marks_sections import is_known_section, student_ids_needed, resolve_child_ids, builtin_child_ids
+    try:
+        test_id, class_section, test_name, students, dry_run = validate_request(request.get_json(force=True, silent=True), is_known_section)
+    except AttachError as e:
+        return jsonify({"status": "error", "detail": str(e)}), e.status
+    builtin = builtin_child_ids()
+    child_ids = {}
+    plain = [{"name": s["name"], "student_id": s["student_id"]} for s in students]
+    if student_ids_needed(class_section, plain, builtin):
+        try:
+            from nigri_login_routes import _get_student_ids_store
+            saved = _get_student_ids_store().read().get("ids") or {}
+        except Exception as e:
+            return jsonify({"status": "error", "detail": f"Could not read the saved Nigri student ids ({e}). Nothing was changed."}), 500
+        child_ids, missing = resolve_child_ids(plain, builtin, saved)
+        if missing:
+            return jsonify({"status": "error", "detail": "Nigri student id missing for: " + ", ".join(missing) + ". Nothing was changed."}), 422
+    try:
+        result = attach_reports_to_mark(test_id, class_section, test_name, students, credentials=credentials,
+                                        child_ids=child_ids, dry_run=dry_run)
+        print("Attach reports: test_id=" + test_id + " dry_run=" + str(dry_run) + " attached=" + str(len(result.get("attached") or []))
+              + " skipped=" + str(len(result.get("skipped") or [])), flush=True)
+        return jsonify({"status": "success", **result})
+    except AttachError as e:
+        return jsonify({"status": "error", "detail": str(e)}), e.status
+    except Exception as e:
+        return jsonify({"status": "error", "detail": f"{e}. Check mark #{test_id} in Nigri before trying again."}), 500
+
+
 @app.route("/read-marks", methods=["GET", "POST"])
 def read_marks_endpoint():
     """
