@@ -17,6 +17,7 @@ import binascii
 import re
 
 MAX_PDF_BYTES = 4 * 1024 * 1024
+NIGRI_NAME_MAX = 30   # Nigri keeps only the first 30 characters of a mark's name (mark #13717, 18 Dec 2026)
 MAX_STUDENTS = 60
 FILE_SLOTS = ('File1', 'File2', 'File3')
 
@@ -163,9 +164,13 @@ def attach_reports_to_mark(test_id, class_section, test_name, students, *, crede
             # It must be THIS mark: name and class.
             name_loc = page.locator('input[name="testName"]')
             page_name = name_loc.first.input_value() if name_loc.count() else ''
-            if _norm(page_name) != _norm(test_name):
+            # Nigri cuts a long name to its first 30 characters. That cut name is accepted only when it is EXACTLY the first
+            # 30 characters of ours, and then the class must be shown on the page and match too (checked below).
+            cut_name = (len(test_name) > NIGRI_NAME_MAX and page_name == test_name[:NIGRI_NAME_MAX])
+            if _norm(page_name) != _norm(test_name) and not cut_name:
                 raise AttachError(f'Mark #{test_id} in Nigri is called "{page_name}", not "{test_name}". Nothing was changed.', 409)
             grade_loc = page.locator('select#testGradeID')
+            grade = ''
             if grade_loc.count():
                 try:
                     grade = grade_loc.first.evaluate("el => el.selectedOptions.length ? el.selectedOptions[0].textContent.trim() : ''")
@@ -173,6 +178,8 @@ def attach_reports_to_mark(test_id, class_section, test_name, students, *, crede
                     grade = ''
                 if grade and _norm(grade) != _norm(class_section):
                     raise AttachError(f'Mark #{test_id} is for {grade}, not {class_section}. Nothing was changed.', 409)
+            if cut_name and not grade:
+                raise AttachError(f'Mark #{test_id} in Nigri is called "{page_name}" (cut short), and its class could not be read to make sure. Nothing was changed.', 409)
 
             before = _row_state(page, all_cids)
             completed_loc = page.locator('select[name="testCompleted"]')
@@ -211,8 +218,15 @@ def attach_reports_to_mark(test_id, class_section, test_name, students, *, crede
             warnings = []
             if _row_state(page, all_cids) != before:
                 warnings.append('After saving, a mark, status or comment on the page looks different. Please check mark #' + test_id + ' in Nigri.')
+            # Read back from Nigri: each boy just sent should now show a file in his row.
+            verified, not_seen = [], []
+            for name in attached:
+                _, has_file = _file_cell(page, cid_of(name))
+                (verified if has_file else not_seen).append(name)
+            if not_seen:
+                warnings.append('After saving, no file shows yet in Nigri for: ' + ', '.join(not_seen) + '. Please check mark #' + test_id + '.')
             return {'test_id': test_id, 'dry_run': False, 'saved': True, 'page_url': opened,
-                    'attached': attached, 'skipped': skipped, 'warnings': warnings}
+                    'attached': attached, 'verified': verified, 'skipped': skipped, 'warnings': warnings}
         finally:
             try:
                 browser.close()

@@ -47,6 +47,7 @@ class Loc:
     def input_value(self): return self.page.values.get(self.sel, '')
     def evaluate(self, js):
         if 'selectedOptions' in js: return self.page.grade
+        if self.sel in self.page.n.filed: return '<td><a href="/files/x.pdf">x.pdf</a><input type="file"></td>'
         return self.page.cells.get(self.sel, '<td><input type="file"></td>')
     def set_input_files(self, f):
         self.page.files[self.sel] = f
@@ -72,11 +73,14 @@ class FakePage:
     def locator(self, sel): return Loc(self, sel)
     def click(self, sel):
         self.n.clicks.append(sel)
-        if 'Save!' in sel: self.n.saved.append(dict(self.files))
+        if 'Save!' in sel:
+            self.n.saved.append(dict(self.files))
+            if not self.n.lose_files: self.n.filed.update(self.files)
 
 
 class FakeNigri:
-    def __init__(self, title='Shoroshim Week 12', grade='B3 ET', rows=('101', '102', '103'), cells=None, side_effect=False):
+    def __init__(self, title='Shoroshim Week 12', grade='B3 ET', rows=('101', '102', '103'), cells=None, side_effect=False, lose_files=False):
+        self.filed, self.lose_files = set(), lose_files
         self.values = {'input[name="testName"]': title, 'select[name="testCompleted"]': '1'}
         for cid in rows:
             self.values[f'input[name="testChild_{cid}_mark"]'] = '90'
@@ -165,6 +169,44 @@ class AttachOnFakeNigri(unittest.TestCase):
         n = FakeNigri(rows=())
         with self.assertRaises(A.AttachError) as e: run(n)
         self.assertEqual(e.exception.status, 404); self.assertEqual(n.saved, [])
+
+
+LONG = 'B3 ET Shoroshim Week 12   SOLS Tools'   # mark #13717: Nigri kept only 'B3 ET Shoroshim Week 12   SOLS'
+
+
+class NigriCutsLongNames(unittest.TestCase):
+    def test_exact_30_character_cut_is_the_same_mark(self):
+        n = FakeNigri(title=LONG[:30])
+        r = run(n, body(test_name=LONG))
+        self.assertTrue(r['saved']); self.assertEqual(r['attached'], ['Gourarie Yossi', 'Lapine Moshe'])
+        self.assertEqual(r['verified'], ['Gourarie Yossi', 'Lapine Moshe']); self.assertEqual(r['warnings'], [])
+
+    def test_cut_name_still_needs_the_same_class(self):
+        n = FakeNigri(title=LONG[:30], grade='B3 WT')
+        with self.assertRaises(A.AttachError) as e: run(n, body(test_name=LONG))
+        self.assertIn('is for B3 WT', str(e.exception)); self.assertEqual(n.saved, [])
+
+    def test_cut_name_with_no_readable_class_is_refused(self):
+        n = FakeNigri(title=LONG[:30], grade='')
+        with self.assertRaises(A.AttachError) as e: run(n, body(test_name=LONG))
+        self.assertIn('class could not be read', str(e.exception)); self.assertEqual(n.saved, [])
+
+    def test_anything_but_the_exact_first_30_characters_is_refused(self):
+        for page_name in (LONG[:29], LONG[:30] + ' ', LONG[:31], 'B3 ET Shoroshim Week 13   SOLS', LONG[:30].lower()):
+            n = FakeNigri(title=page_name)
+            with self.assertRaises(A.AttachError, msg=repr(page_name)): run(n, body(test_name=LONG))
+            self.assertEqual(n.saved, [], page_name)
+
+    def test_a_short_name_is_never_treated_as_cut(self):
+        n = FakeNigri(title='Shoroshim Week')
+        with self.assertRaises(A.AttachError): run(n, body(test_name='Shoroshim Week 12'))
+        self.assertEqual(n.saved, [])
+
+    def test_a_file_that_does_not_show_after_saving_is_reported(self):
+        n = FakeNigri(lose_files=True)
+        r = run(n)
+        self.assertEqual(r['verified'], [])
+        self.assertTrue(any('no file shows yet' in w for w in r['warnings']))
 
 
 class Route(unittest.TestCase):
