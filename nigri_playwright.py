@@ -126,6 +126,7 @@ REWARDS_CHILD_IDS = {
     "Rosenfeld Avrohom": "26284",
     "Rozmarin Levi": "21009",
     "Traxler Arik": "21227",
+    "Levertov Sholom": "26451",
 }
 
 
@@ -1147,6 +1148,7 @@ _MARKS_CLASS_STUDENTS = {
         "Rosenfeld Avrohom",
         "Rozmarin Levi",
         "Traxler Arik",
+        "Levertov Sholom",
     },
     "B3 WT": {
         "Greenberg Ari",
