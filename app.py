@@ -12,6 +12,7 @@ Required env vars:
 """
 
 import os
+import re
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from nigri_playwright import (
@@ -42,6 +43,8 @@ CORS(app, resources={
                       "methods": ["GET", "PUT", "DELETE", "OPTIONS"], "allow_headers": ["Authorization", "Content-Type"]},
     r"/nigri-student-ids": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools", "https://fun-torah-tools-staging.web.app"],
                       "methods": ["GET", "PUT", "OPTIONS"], "allow_headers": ["Authorization", "Content-Type"]},
+    r"/nigri-mark-subjects": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools", "https://fun-torah-tools-staging.web.app"],
+                      "methods": ["GET", "OPTIONS"], "allow_headers": ["Authorization", "Content-Type"]},
     r"/classtime/.*": {"origins": ["https://simchacohen1.github.io", "https://funtorahtools.com", "https://www.funtorahtools.com", "https://funtorahtools.org", "https://www.funtorahtools.org", "https://sols.tools", "https://www.sols.tools"]},
     r"/(?!classtime/).*": {"origins": "*"},  # Preserve existing Attendance/Weekly Quiz behavior.
 })
@@ -50,7 +53,7 @@ CORS(app, resources={
 # Their authentication and Nigri behavior are unchanged; a busy service returns 409.
 @app.before_request
 def serialize_existing_browser_routes():
-    if request.path in ('/health', '/nigri-login', '/nigri-courses', '/nigri-directory', '/nigri-ids', '/nigri-student-ids') or request.path.startswith('/classtime/') or request.method == 'OPTIONS': return
+    if request.path in ('/health', '/nigri-login', '/nigri-courses', '/nigri-directory', '/nigri-ids', '/nigri-student-ids', '/nigri-mark-subjects') or request.path.startswith('/classtime/') or request.method == 'OPTIONS': return
     from browser_runtime import browser_slot
     from flask import g
     slot = browser_slot()
@@ -646,6 +649,10 @@ def sync_marks():
 
     if not class_section or not topic or not test_name or not students:
         return jsonify({"error": "missing class_section, topic, test_name, or students"}), 400
+    # Optional: the subject's own Nigri number, read for this class by /nigri-mark-subjects. Number AND name must then match.
+    topic_id = body.get("topic_id")
+    if topic_id is not None and not re.fullmatch(r"[1-9][0-9]{0,8}", str(topic_id)):
+        return jsonify({"error": "topic_id is not a Nigri subject number. Nothing was marked as sent."}), 400
 
     # Find every boy's Nigri id BEFORE anything is created in Nigri, so a missing id never leaves a half-filled mark.
     from nigri_marks_sections import is_known_section, student_ids_needed, resolve_child_ids, builtin_child_ids
@@ -676,6 +683,7 @@ def sync_marks():
             mark_all_done=mark_all_done,
             credentials=credentials,
             child_ids=child_ids,
+            **({"topic_id": str(topic_id)} if topic_id is not None else {}),
         )
         return jsonify({"status": "success", **result})
     except SyncError as e:

@@ -874,6 +874,25 @@ def select_topic_robust(page, class_section, topic_label, timeout_ms=15000, poll
     )
 
 
+def select_topic_exact(page, class_section, topic_label, topic_id, timeout_ms=15000, poll_ms=500):
+    """The subject by its number AND its name, as read for this class (nigri_mark_subjects). Checked again after a moment, because
+    Nigri can still be rebuilding the list. Anything else stops here, before "Create Mark!" is pressed."""
+    js = "el => Array.from(el.options).map(o => ({id: o.value, label: o.textContent.trim(), on: o.selected}))"
+    waited = 0
+    while waited < timeout_ms:
+        try:
+            if any(o["id"] == topic_id and o["label"] == topic_label for o in page.eval_on_selector("select#testTopicID", js)):
+                page.select_option("select#testTopicID", value=topic_id)
+                page.wait_for_timeout(poll_ms)
+                if any(o["id"] == topic_id and o["label"] == topic_label and o["on"] for o in page.eval_on_selector("select#testTopicID", js)):
+                    return
+        except Exception:
+            pass  # the list may be reloading right now -- keep looking
+        page.wait_for_timeout(poll_ms)
+        waited += 2 * poll_ms
+    raise RuntimeError(f"Nigri does not have the subject '{topic_label}' (#{topic_id}) for class '{class_section}'. No mark was made.")
+
+
 def fill_student_mark(page, name, mark=None, attendance="present", comment=None, report_base64=None, report_filename=None, report_path=None, child_id=None):
     """
     Fills in one student's row on the per-student marks screen (the
@@ -966,6 +985,7 @@ def run_marks_sync(
     *,
     classtime_memory_saver=False,
     child_ids=None,
+    topic_id=None,
 ):
     """
     credentials: the signed-in teacher's own Nigri login; None (owner / old key) = the service's own account.
@@ -1030,7 +1050,8 @@ def run_marks_sync(
             raise SyncError(f"Could not select grade '{class_section}': {e}", partial_results=results) from e
 
         try:
-            select_topic_robust(page, class_section, topic)
+            if topic_id: select_topic_exact(page, class_section, topic, topic_id)
+            else: select_topic_robust(page, class_section, topic)
         except Exception as e:
             raise SyncError(f"Could not select topic '{topic}': {e}", partial_results=results) from e
 
