@@ -378,6 +378,71 @@ def ids_save():
         return _reply({'error': 'Could not use the saved classes right now.'}, 500)
 
 
+# ---------- the subjects a mark can be filed under, for one Nigri class (read only, B3-games #1679) ----------
+# GET /nigri-mark-subjects?class_section=B7 ET 1  -> {class_section, subjects:[{id, label}]}
+#   Off (404) unless NIGRI_MARK_SUBJECTS=1. The gate above applies. A teacher is read with HIS OWN saved login, so he only gets classes
+#   Nigri gives him; the owner with the service's own account, the one his marks are sent with. Kept in memory for 30 minutes.
+_subjects_reader = None   # tests replace this; production uses nigri_mark_subjects.server_reader
+_subjects_cache = {}
+_subjects_hits = {}
+SUBJECTS_KEEP, SUBJECTS_LIMIT, SUBJECTS_WINDOW = 1800, 8, 600
+
+
+def _subjects_limited(uid):
+    now = time.time()
+    with _lock:
+        recent = [t for t in _subjects_hits.get(uid, []) if now - t < SUBJECTS_WINDOW]
+        if len(recent) < SUBJECTS_LIMIT:
+            recent.append(now)
+            _subjects_hits[uid] = recent
+            return False
+        _subjects_hits[uid] = recent
+        return True
+
+
+@bp.route('/nigri-mark-subjects', methods=['GET'])
+def mark_subjects():
+    if os.environ.get('NIGRI_MARK_SUBJECTS') != '1':
+        return _reply({'error': 'Reading the Nigri subjects is not turned on yet.', 'code': 'subjects_off'}, 404)
+    from nigri_marks_sections import is_known_section
+    import nigri_mark_subjects as M
+    section = request.args.get('class_section', '')
+    if not is_known_section(section):
+        return _reply({'error': 'That is not a Nigri class.', 'code': 'unknown_class'}, 400)
+    uid = request.environ['nigri_login_uid']
+    if request.environ.get('nigri_is_owner') is True:
+        username, password = os.environ.get('NIGRI_USERNAME'), os.environ.get('NIGRI_PASSWORD')
+    else:
+        try:
+            saved = _get_store().get_credentials(uid)
+        except LoginStoreError as exc:
+            return _reply({'error': str(exc)}, 500)
+        username, password = (saved.username, saved.password) if saved else (None, None)
+        saved = None
+    if not username or not password:
+        return _reply({'error': 'Connect your Nigri account first.', 'code': 'no_login'}, 409)
+    key, now = (uid, username, section), time.time()
+    with _lock:
+        for old in [k for k, v in _subjects_cache.items() if now - v[0] >= SUBJECTS_KEEP]:
+            del _subjects_cache[old]
+        kept = _subjects_cache.get(key)
+    if kept:
+        return _reply({'class_section': section, 'subjects': kept[1]})
+    if _subjects_limited(uid):
+        return _reply({'error': 'Too many tries. Wait a few minutes.', 'code': 'too_many'}, 429)
+    try:
+        subjects = (_subjects_reader or M.server_reader)(username, password, section)
+    except M.SubjectsError as exc:
+        return _reply({'error': str(exc), 'code': exc.code}, 403 if exc.code == 'not_your_class' else 502)
+    except Exception:
+        return _reply({'error': 'Could not read the subjects from Nigri right now.', 'code': 'unreadable'}, 502)
+    finally:
+        password = None
+    with _lock:
+        _subjects_cache[key] = (now, subjects)
+    return _reply({'class_section': section, 'subjects': subjects})
+
+
 _student_ids_store = None
 MAX_STUDENT_IDS_BODY = 200 * 1024
 
