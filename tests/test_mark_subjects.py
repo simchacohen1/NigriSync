@@ -110,6 +110,17 @@ class Clean(unittest.TestCase):
                          [{'id': '5', 'label': 'Tanya'}])
 
 
+class SourceRules(unittest.TestCase):
+    def test_the_reader_never_types_in_the_form_or_presses_its_buttons(self):
+        import ast, re
+        tree = ast.parse((Path(__file__).resolve().parents[1] / 'nigri_mark_subjects.py').read_text(encoding='utf-8'))
+        for n in ast.walk(tree):   # the explanations may name the buttons; the code may not
+            if isinstance(getattr(n, 'body', None), list) and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant): n.body[0].value.value = ''
+        code = ast.unparse(tree)
+        self.assertEqual(len(re.findall(r'\.click\(', code)), 1); self.assertEqual(len(re.findall(r'\.fill\(', code)), 2); self.assertEqual(len(re.findall(r'select_option\(', code)), 1)
+        for banned in ('Create Mark', 'Save!', '.check(', '.press(', '.submit(', 'set_input_files', 'dispatchEvent', 'fetch('): self.assertNotIn(banned, code)
+
+
 LOGIN = '<form method="post" action="?section=teachers&subSection=&login=1&pagesreturn=x"><input name="login"><input name="password" type="password"><input type="submit" name="submit" value="Go"></form>'
 def blank(refresh):
     return ('<select id="testGradeID" name="testGradeID" onchange="refresh(this.value)"><option value="">Choose</option><option value="22590">B3 ET</option><option value="30">B7 ET 1</option></select>'
