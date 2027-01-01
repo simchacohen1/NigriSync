@@ -1,0 +1,20 @@
+name: Subject read inside 512 MiB (made-up Nigri)
+on:
+  push:
+    branches: [claude/subjects-memory-check]
+permissions:
+  contents: read
+jobs:
+  memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q -r requirements.txt reportlab
+      - run: python -m playwright install --with-deps chromium >/dev/null
+      - run: |
+          sudo systemd-run --scope --quiet -p MemoryMax=512M -p MemorySwapMax=0 --uid=$(id -u) --gid=$(id -g) \
+            env PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH="$LD_LIBRARY_PATH" bash memcheck/run.sh
